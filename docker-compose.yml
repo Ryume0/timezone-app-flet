@@ -1,0 +1,22 @@
+services:
+  timezone-app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: timezone-app
+    restart: unless-stopped
+    init: true
+    # Bind to localhost only so traffic must go through Nginx on the host.
+    ports:
+      - "127.0.0.1:8080:8000"
+    environment:
+      # Subpath where Nginx exposes this app (set to "" if hosting on a subdomain root).
+      FLET_WEB_APP_PATH: /timezone
+      # Default timezone shown on the right ("Your Timezone") panel.
+      DEFAULT_TIMEZONE: Europe/Warsaw
+      PORT: "8000"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

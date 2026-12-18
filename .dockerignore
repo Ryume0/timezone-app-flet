@@ -1,0 +1,16 @@
+.git
+.gitignore
+.venv
+venv
+env
+.flet
+__pycache__
+*.py[cod]
+.pytest_cache
+.mypy_cache
+.ruff_cache
+tests
+deploy
+README.md
+docker-compose.yml
+pyrightconfig.json

@@ -1,0 +1,4 @@
+flet>=1.0.4
+flet-web>=1.0.4
+tzdata>=2024.1
+uvicorn[standard]>=0.30.0
