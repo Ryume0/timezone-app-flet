@@ -5,16 +5,16 @@ description = "Simple bidirectional timezone converter built with Flet"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
-    "flet>=1.0.4",
-    "flet-web>=1.0.4",
-    "tzdata>=2024.1",
-    "uvicorn[standard]>=0.30.0",
+    "flet==1.1.4",
+    "flet-web==1.1.4",
+    "tzdata>=2024.1,<2028",
+    "uvicorn[standard]>=0.30.0,<1.0.0",
 ]
 
 [dependency-groups]
 dev = [
-    "flet-cli>=1.0.4",
-    "flet-desktop>=1.0.4",
+    "flet-cli==1.1.4",
+    "flet-desktop==1.1.4",
     "pytest>=8.0.0",
 ]
 

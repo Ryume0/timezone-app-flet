@@ -1,5 +1,8 @@
 .git
+.github
 .gitignore
+.env
+.env.example
 .venv
 venv
 env
@@ -13,4 +16,5 @@ tests
 deploy
 README.md
 docker-compose.yml
+docker-compose.prod.yml
 pyrightconfig.json

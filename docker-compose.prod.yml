@@ -1,0 +1,55 @@
+# Production VPS Docker Compose stack with free automatic updates:
+#   GitHub Actions -> GHCR (ghcr.io) -> Watchtower (polls & recreates container)
+#
+# Start on your VPS:
+#   docker compose -f docker-compose.prod.yml up -d
+
+services:
+  timezone-app:
+    image: ${IMAGE_NAME:-ghcr.io/ryume0/timezone-app-flet:latest}
+    container_name: timezone-app
+    restart: unless-stopped
+    init: true
+    mem_limit: 512m
+    security_opt:
+      - no-new-privileges:true
+    labels:
+      # Opt-in label so Watchtower ONLY auto-updates containers you explicitly allow.
+      - "com.centurylinklabs.watchtower.enable=true"
+    # Bind to localhost only so public traffic goes through Nginx + HTTPS.
+    ports:
+      - "127.0.0.1:${HOST_PORT:-8080}:8000"
+    environment:
+      FLET_WEB_APP_PATH: ${FLET_WEB_APP_PATH:-/timezone}
+      DEFAULT_TIMEZONE: ${DEFAULT_TIMEZONE:-Europe/Warsaw}
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-*}
+      PORT: "8000"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  watchtower:
+    # Actively maintained Watchtower fork (compatible with Docker Engine 29+).
+    image: ghcr.io/nicholas-fedor/watchtower:latest
+    container_name: watchtower
+    restart: unless-stopped
+    mem_limit: 128m
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      WATCHTOWER_LABEL_ENABLE: "true"
+      WATCHTOWER_CLEANUP: "true"
+      WATCHTOWER_POLL_INTERVAL: ${WATCHTOWER_POLL_INTERVAL:-300}
+      # Uncomment below ONLY if your GHCR package is private (after `docker login ghcr.io`):
+      # DOCKER_CONFIG: /docker-config
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Uncomment below ONLY if your GHCR package is private:
+      # - ${HOME}/.docker:/docker-config:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
