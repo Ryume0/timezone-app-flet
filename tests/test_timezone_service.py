@@ -162,6 +162,7 @@ class FakePage:
         self.theme = None
         self.dark_theme = None
         self.theme_mode = None
+        self.platform_brightness = None
         self.scroll = None
         self.padding = None
         self.horizontal_alignment = None
@@ -219,6 +220,50 @@ class TimezoneConverterAppTests(unittest.TestCase):
         app._handle_toggle_format(SimpleNamespace())  # type: ignore[arg-type]
         self.assertEqual(app._source_panel._clock_text.value, "09:00 PM")
         self.assertEqual(app._target_panel._clock_text.value, "03:00 PM")
+
+    def test_theme_toggle_respects_system_dark_brightness(self) -> None:
+        import flet as ft
+
+        page = FakePage()
+        page.platform_brightness = ft.Brightness.DARK
+        with patch.dict(os.environ, {"DEFAULT_TIMEZONE": "Europe/Warsaw"}, clear=False):
+            app = TimezoneConverterApp(page)  # type: ignore[arg-type]
+
+        app._handle_toggle_theme(SimpleNamespace())  # type: ignore[arg-type]
+        self.assertEqual(page.theme_mode, ft.ThemeMode.LIGHT)
+        app._handle_toggle_theme(SimpleNamespace())  # type: ignore[arg-type]
+        self.assertEqual(page.theme_mode, ft.ThemeMode.DARK)
+
+
+class AsgiSubpathTests(unittest.TestCase):
+    def test_subpath_html_and_websocket(self) -> None:
+        try:
+            import flet as ft
+            import flet_web  # noqa: F401
+            from fastapi.testclient import TestClient
+        except ImportError:
+            self.skipTest("flet-web/fastapi not installed in this environment")
+
+        from app import main as app_main
+
+        with patch.dict(os.environ, {"FLET_WEB_APP_PATH": "/timezone"}, clear=False):
+            asgi_app = ft.run(
+                app_main,
+                assets_dir=str(SRC_DIR / "assets"),
+                export_asgi_app=True,
+            )
+
+        with TestClient(asgi_app) as client:
+            resp = client.get("/timezone/")
+            self.assertEqual(resp.status_code, 200)
+            self.assertIn('<base href="/timezone/">', resp.text)
+            self.assertIn('flet.webSocketEndpoint="/timezone/ws"', resp.text)
+
+            redirect = client.get("/timezone", follow_redirects=False)
+            self.assertIn(redirect.status_code, (301, 302, 307, 308))
+
+            with client.websocket_connect("/timezone/ws"):
+                pass
 
 
 if __name__ == "__main__":

@@ -316,8 +316,15 @@ class TimezoneConverterApp:
         self._use_24h = not self._use_24h
         self._render_state()
 
-    def _handle_toggle_theme(self, _: ft.ControlEvent) -> None:
+    def _is_dark_mode(self) -> bool:
         if self.page.theme_mode == ft.ThemeMode.DARK:
+            return True
+        if self.page.theme_mode == ft.ThemeMode.LIGHT:
+            return False
+        return getattr(self.page, "platform_brightness", None) == ft.Brightness.DARK
+
+    def _handle_toggle_theme(self, _: ft.ControlEvent) -> None:
+        if self._is_dark_mode():
             self.page.theme_mode = ft.ThemeMode.LIGHT
             self._theme_button.icon = ft.Icons.DARK_MODE_OUTLINED
         else:

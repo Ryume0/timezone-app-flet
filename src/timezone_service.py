@@ -6,6 +6,7 @@ import os
 import re
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
+from functools import lru_cache
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
@@ -182,9 +183,15 @@ def format_date(dt: datetime) -> str:
     return dt.strftime("%a, %d %b %Y")
 
 
-def list_timezone_options(reference: datetime | None = None) -> list[TimezoneOption]:
-    """Return a clean, sorted list of IANA timezone options with live UTC offsets."""
-    ref_utc = (reference or datetime.now(timezone.utc)).astimezone(timezone.utc)
+@lru_cache(maxsize=64)
+def _list_timezone_options_for_utc_hour(
+    year: int,
+    month: int,
+    day: int,
+    hour: int,
+) -> tuple[TimezoneOption, ...]:
+    """Compute and cache IANA timezone options for a given UTC hour."""
+    ref_utc = datetime(year, month, day, hour, 0, tzinfo=timezone.utc)
     options: list[TimezoneOption] = []
 
     for tz_key in available_timezones():
@@ -208,7 +215,20 @@ def list_timezone_options(reference: datetime | None = None) -> list[TimezoneOpt
         )
 
     options.sort(key=lambda item: (item.key != "UTC", item.key))
-    return options
+    return tuple(options)
+
+
+def list_timezone_options(reference: datetime | None = None) -> list[TimezoneOption]:
+    """Return a clean, sorted list of IANA timezone options with live UTC offsets."""
+    ref_utc = (reference or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    return list(
+        _list_timezone_options_for_utc_hour(
+            ref_utc.year,
+            ref_utc.month,
+            ref_utc.day,
+            ref_utc.hour,
+        )
+    )
 
 
 def parse_time_input(raw: str) -> time | None:
