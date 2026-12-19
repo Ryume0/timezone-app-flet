@@ -1,5 +1,8 @@
-# Local development / build-from-source Docker Compose file.
-# For VPS auto-updating deployment via GHCR + Watchtower, use docker-compose.prod.yml.
+# Docker Compose stack for running Timezone Converter on a VPS (behind Nginx)
+# or locally during development.
+#
+# Start / rebuild:
+#   docker compose up -d --build
 
 services:
   timezone-app:
@@ -9,14 +12,21 @@ services:
     container_name: timezone-app
     restart: unless-stopped
     init: true
-    mem_limit: 512m
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid,nodev
+    cap_drop:
+      - ALL
     security_opt:
       - no-new-privileges:true
-    # Bind to localhost only so external traffic must pass through Nginx.
+    mem_limit: 512m
+    pids_limit: 100
+    # Bind to localhost only so public traffic goes through Nginx + HTTPS.
     ports:
       - "127.0.0.1:${HOST_PORT:-8080}:8000"
     environment:
-      FLET_WEB_APP_PATH: ${FLET_WEB_APP_PATH:-/timezone}
+      # Use `-` (not `:-`) so setting FLET_WEB_APP_PATH="" in .env works for root/subdomain hosting.
+      FLET_WEB_APP_PATH: ${FLET_WEB_APP_PATH-/timezone}
       DEFAULT_TIMEZONE: ${DEFAULT_TIMEZONE:-Europe/Warsaw}
       FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-*}
       PORT: "8000"
