@@ -15,8 +15,13 @@ import flet as ft
 
 from app import main
 
-ASSETS_DIR = str(Path(__file__).resolve().parent / "assets")
-NO_CDN = os.getenv("FLET_NO_CDN", "").strip().lower() in {"1", "true", "yes"}
+_ASSETS_PATH = Path(__file__).resolve().parent / "assets"
+ASSETS_DIR = str(_ASSETS_PATH) if _ASSETS_PATH.is_dir() else None
+NO_CDN = os.getenv("FLET_WEB_NO_CDN", os.getenv("FLET_NO_CDN", "")).strip().lower() in {
+    "1",
+    "true",
+    "yes",
+}
 
 app = ft.run(
     main,

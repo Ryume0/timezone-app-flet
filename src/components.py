@@ -104,7 +104,7 @@ class TimezonePanel(ft.Container):
                 ft.DropdownOption(key=opt.key, text=opt.label)
                 for opt in timezone_options
             ],
-            enable_filter=True,
+            enable_filter=False,
             enable_search=True,
             editable=True,
             menu_height=320,
@@ -162,6 +162,10 @@ class TimezonePanel(ft.Container):
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
         )
 
+        tz_dropdown_row = ft.Row(
+            controls=[self._tz_dropdown],
+        )
+
         content = ft.Column(
             controls=[
                 header_row,
@@ -172,7 +176,7 @@ class TimezonePanel(ft.Container):
                 time_input_row,
                 nudge_row,
                 ft.Container(height=4),
-                self._tz_dropdown,
+                tz_dropdown_row,
             ],
             spacing=10,
             tight=True,
@@ -185,7 +189,6 @@ class TimezonePanel(ft.Container):
             border=ft.Border.all(1.5 if emphasized else 1, border_color),
             border_radius=ft.BorderRadius.all(16),
             padding=ft.Padding.all(24),
-            expand=True,
         )
 
     def _make_nudge_button(self, label: str, delta_minutes: int) -> ft.OutlinedButton:
@@ -194,19 +197,19 @@ class TimezonePanel(ft.Container):
             on_click=lambda _: self._on_nudge_minutes(delta_minutes),
         )
 
-    def _handle_time_input_change(self, e: ft.ControlEvent) -> None:
+    def _handle_time_input_change(self, e: ft.Event[ft.TextField]) -> None:
         self._on_time_text_change(e.control.value or "")
 
-    def _handle_timezone_select(self, e: ft.ControlEvent) -> None:
+    def _handle_timezone_select(self, e: ft.Event[ft.Dropdown]) -> None:
         selected = e.control.value
         if selected and selected in self._tz_labels:
             self._on_timezone_change(selected)
 
-    def _handle_open_picker(self, _: ft.ControlEvent) -> None:
+    def _handle_open_picker(self, _: ft.Event[ft.IconButton]) -> None:
         if self.page is None:
             return
 
-        def on_change(e: ft.ControlEvent) -> None:
+        def on_change(e: ft.Event[ft.TimePicker]) -> None:
             picked = e.control.value
             if isinstance(picked, time):
                 self._on_pick_time(picked)

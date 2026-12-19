@@ -109,6 +109,19 @@ def is_valid_timezone(tz_name: str) -> bool:
     return True
 
 
+def _normalize_timezone_key(candidate: str) -> str | None:
+    """Normalize a raw IANA timezone string and validate it."""
+    cleaned = candidate.strip()
+    if cleaned.startswith(":"):
+        cleaned = cleaned[1:]
+    for prefix in ("posix/", "right/"):
+        if cleaned.startswith(prefix):
+            cleaned = cleaned[len(prefix) :]
+    if cleaned in {"Etc/UTC", "Etc/GMT", "GMT", "UTC0", "Z"}:
+        return "UTC"
+    return cleaned if is_valid_timezone(cleaned) else None
+
+
 def detect_local_timezone() -> str:
     """Best-effort detection of the local IANA timezone name.
 
@@ -120,26 +133,32 @@ def detect_local_timezone() -> str:
     5. Fallback to ``UTC``
     """
     for env_var in ("DEFAULT_TIMEZONE", "TZ"):
-        candidate = os.getenv(env_var, "").strip()
-        if candidate.startswith(":"):
-            candidate = candidate[1:]
-        if is_valid_timezone(candidate):
-            return candidate
+        normalized = _normalize_timezone_key(os.getenv(env_var, ""))
+        if normalized is not None:
+            return normalized
 
     etc_timezone = Path("/etc/timezone")
-    if etc_timezone.is_file():
-        candidate = etc_timezone.read_text(encoding="utf-8").strip()
-        if is_valid_timezone(candidate):
-            return candidate
+    try:
+        if etc_timezone.is_file():
+            normalized = _normalize_timezone_key(etc_timezone.read_text(encoding="utf-8"))
+            if normalized is not None:
+                return normalized
+    except (OSError, UnicodeDecodeError):
+        pass
 
     etc_localtime = Path("/etc/localtime")
-    if etc_localtime.exists():
-        resolved = str(etc_localtime.resolve())
-        marker = "zoneinfo/"
-        if marker in resolved:
-            candidate = resolved.split(marker, maxsplit=1)[1]
-            if is_valid_timezone(candidate):
-                return candidate
+    try:
+        if etc_localtime.exists():
+            resolved = str(etc_localtime.resolve())
+            marker = "zoneinfo/"
+            if marker in resolved:
+                normalized = _normalize_timezone_key(
+                    resolved.split(marker, maxsplit=1)[1]
+                )
+                if normalized is not None:
+                    return normalized
+    except OSError:
+        pass
 
     return FALLBACK_TIMEZONE
 
@@ -218,10 +237,14 @@ def _list_timezone_options_for_utc_hour(
     return tuple(options)
 
 
-def list_timezone_options(reference: datetime | None = None) -> list[TimezoneOption]:
+def list_timezone_options(
+    reference: datetime | None = None,
+    *,
+    include_keys: tuple[str, ...] = (),
+) -> list[TimezoneOption]:
     """Return a clean, sorted list of IANA timezone options with live UTC offsets."""
     ref_utc = (reference or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    return list(
+    options = list(
         _list_timezone_options_for_utc_hour(
             ref_utc.year,
             ref_utc.month,
@@ -229,6 +252,36 @@ def list_timezone_options(reference: datetime | None = None) -> list[TimezoneOpt
             ref_utc.hour,
         )
     )
+    if include_keys:
+        existing = {opt.key for opt in options}
+        added = False
+        for tz_key in include_keys:
+            if tz_key and tz_key not in existing and is_valid_timezone(tz_key):
+                local_dt = ref_utc.astimezone(ZoneInfo(tz_key))
+                offset = local_dt.utcoffset() or timedelta(0)
+                options.append(
+                    TimezoneOption(
+                        key=tz_key,
+                        label=f"{tz_key.replace('_', ' ')} ({format_utc_offset(local_dt)})",
+                        offset_minutes=int(offset.total_seconds() // 60),
+                    )
+                )
+                existing.add(tz_key)
+                added = True
+        if added:
+            options.sort(key=lambda item: (item.key != "UTC", item.key))
+    return options
+
+
+_PARTIAL_TIME_PREFIX_RE = re.compile(
+    r"^\s*(?:\d{1,2}\s*[:.]\s*\d?|\d{1,2}(?:\s*[:.]\s*\d{2})?\s*[ap]\.?)\s*$",
+    re.IGNORECASE,
+)
+
+
+def is_partial_time_input(raw: str) -> bool:
+    """Return True for incomplete typing prefixes like ``14:`` or ``14:3``."""
+    return bool(_PARTIAL_TIME_PREFIX_RE.match(raw))
 
 
 def parse_time_input(raw: str) -> time | None:
@@ -291,16 +344,22 @@ def make_aware_datetime(
     wall_time: time,
     tz_name: str,
 ) -> datetime:
-    """Create a timezone-aware datetime from a local calendar date and wall time."""
-    return datetime(
+    """Create a normalized timezone-aware datetime from a local date and wall time.
+
+    Round-tripping through UTC ensures non-existent DST spring-forward gap times
+    resolve to a real instant with consistent wall time and UTC offset.
+    """
+    zone = ZoneInfo(tz_name)
+    raw = datetime(
         year=on_date.year,
         month=on_date.month,
         day=on_date.day,
         hour=wall_time.hour,
         minute=wall_time.minute,
         second=0,
-        tzinfo=ZoneInfo(tz_name),
+        tzinfo=zone,
     )
+    return raw.astimezone(timezone.utc).astimezone(zone)
 
 
 def build_conversion(

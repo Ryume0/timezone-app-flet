@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import flet as ft
@@ -13,6 +13,7 @@ from timezone_service import (
     default_source_timezone,
     detect_local_timezone,
     format_date,
+    is_partial_time_input,
     list_timezone_options,
     make_aware_datetime,
     parse_time_input,
@@ -31,7 +32,10 @@ class TimezoneConverterApp:
         self._instant: datetime = datetime.now(timezone.utc).replace(
             second=0, microsecond=0
         )
-        self._tz_options = list_timezone_options(self._instant)
+        self._tz_options = list_timezone_options(
+            self._instant,
+            include_keys=(self._source_tz, self._target_tz),
+        )
 
         self._configure_page()
         self._build_controls()
@@ -65,10 +69,15 @@ class TimezoneConverterApp:
             on_click=self._handle_toggle_format,
         )
         self._theme_button = ft.IconButton(
-            icon=ft.Icons.DARK_MODE_OUTLINED,
+            icon=(
+                ft.Icons.LIGHT_MODE_OUTLINED
+                if self._is_dark_mode()
+                else ft.Icons.DARK_MODE_OUTLINED
+            ),
             tooltip="Toggle light / dark theme",
             on_click=self._handle_toggle_theme,
         )
+        self.page.on_platform_brightness_change = self._handle_platform_brightness_change
 
         self._offset_summary = ft.Text(
             value="",
@@ -160,17 +169,17 @@ class TimezoneConverterApp:
             controls=[
                 ft.Container(
                     content=self._source_panel,
-                    col={"xs": 12, "md": 5},
+                    col={"xs": 12, "lg": 5},
                 ),
                 ft.Container(
                     content=center_controls,
                     alignment=ft.Alignment.CENTER,
                     padding=ft.Padding.symmetric(vertical=4),
-                    col={"xs": 12, "md": 2},
+                    col={"xs": 12, "lg": 2},
                 ),
                 ft.Container(
                     content=self._target_panel,
-                    col={"xs": 12, "md": 5},
+                    col={"xs": 12, "lg": 5},
                 ),
             ],
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
@@ -179,7 +188,7 @@ class TimezoneConverterApp:
         )
 
         layout = ft.Container(
-            width=1060,
+            max_width=1060,
             content=ft.Column(
                 controls=[
                     top_bar,
@@ -223,7 +232,10 @@ class TimezoneConverterApp:
         self.page.update()
 
     def _refresh_dropdown_offsets(self) -> None:
-        self._tz_options = list_timezone_options(self._instant)
+        self._tz_options = list_timezone_options(
+            self._instant,
+            include_keys=(self._source_tz, self._target_tz),
+        )
         self._source_panel.refresh_timezone_options(self._tz_options, self._source_tz)
         self._target_panel.refresh_timezone_options(self._tz_options, self._target_tz)
 
@@ -246,8 +258,9 @@ class TimezoneConverterApp:
     def _handle_source_text_change(self, raw: str) -> None:
         parsed = parse_time_input(raw)
         if parsed is None:
+            show_error = bool(raw.strip()) and not is_partial_time_input(raw)
             self._source_panel.set_input_error(
-                "Use HH:MM or 2:30 PM" if raw.strip() else None
+                "Use HH:MM or 2:30 PM" if show_error else None
             )
             self.page.update()
             return
@@ -263,8 +276,9 @@ class TimezoneConverterApp:
     def _handle_target_text_change(self, raw: str) -> None:
         parsed = parse_time_input(raw)
         if parsed is None:
+            show_error = bool(raw.strip()) and not is_partial_time_input(raw)
             self._target_panel.set_input_error(
-                "Use HH:MM or 2:30 PM" if raw.strip() else None
+                "Use HH:MM or 2:30 PM" if show_error else None
             )
             self.page.update()
             return
@@ -323,7 +337,16 @@ class TimezoneConverterApp:
             return False
         return getattr(self.page, "platform_brightness", None) == ft.Brightness.DARK
 
-    def _handle_toggle_theme(self, _: ft.ControlEvent) -> None:
+    def _handle_platform_brightness_change(self, _: ft.Event[ft.Page]) -> None:
+        if self.page.theme_mode == ft.ThemeMode.SYSTEM:
+            self._theme_button.icon = (
+                ft.Icons.LIGHT_MODE_OUTLINED
+                if self._is_dark_mode()
+                else ft.Icons.DARK_MODE_OUTLINED
+            )
+            self.page.update()
+
+    def _handle_toggle_theme(self, _: ft.Event[ft.IconButton]) -> None:
         if self._is_dark_mode():
             self.page.theme_mode = ft.ThemeMode.LIGHT
             self._theme_button.icon = ft.Icons.DARK_MODE_OUTLINED
@@ -332,13 +355,20 @@ class TimezoneConverterApp:
             self._theme_button.icon = ft.Icons.LIGHT_MODE_OUTLINED
         self.page.update()
 
-    def _handle_open_date_picker(self, _: ft.ControlEvent) -> None:
+    def _handle_open_date_picker(self, _: ft.Event[ft.OutlinedButton]) -> None:
         source_dt = self._instant.astimezone(ZoneInfo(self._source_tz))
 
-        def on_date_change(e: ft.ControlEvent) -> None:
+        def on_date_change(e: ft.Event[ft.DatePicker]) -> None:
             picked = e.control.value
             if isinstance(picked, datetime):
-                picked_date = picked.date()
+                # Flet 1.x encodes client-local midnight in UTC, which shifts UTC+ clients
+                # back by one day (e.g. 2026-12-19 00:00 CET -> 2026-12-18 23:00 UTC).
+                if picked.tzinfo is not None:
+                    picked_date = (
+                        picked.astimezone(timezone.utc) + timedelta(hours=12)
+                    ).date()
+                else:
+                    picked_date = picked.date()
             elif isinstance(picked, date):
                 picked_date = picked
             else:
